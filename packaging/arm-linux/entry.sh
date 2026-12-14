@@ -4,11 +4,26 @@
 set -eu
 TREE=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 PKG=$(dirname "$TREE")
-DATA="${GOW3_HOME:-${HOME:-$PKG/home}/wipeout}"
+# Under the package folder, not $HOME (the session's user home): port.json's "logs" and "storage"
+# are relative to the package.
+DATA="${GOW3_HOME:-$PKG/home/wipeout}"
 CONF="$DATA/paths.conf"
 HOST="${FXD_ROOT:-/data/user/0/ro.cobrabm.fexdroid/files/rootfs}"
 mkdir -p "$DATA/logs" "$DATA/user"
-exec >> "$DATA/logs/launch.log" 2>&1
+LOG="$DATA/logs/launch.log"
+# When the script ends: the tail of the log goes to the session log (in NixPort's report) and a
+# copy to the shared storage, where a file manager can open it.
+SHARED_LOG="${GOW3_SHARED_LOG:-/storage/emulated/0/Download/wipeout/wipeout-launch.log}"
+exec 3>&1
+finish() {
+    status=$?
+    echo "=== exit $status"
+    tail -n 150 "$LOG" >&3 2>/dev/null || true
+    cp "$LOG" "$SHARED_LOG" 2>/dev/null || true
+}
+: > "$LOG"
+exec >> "$LOG" 2>&1
+trap finish EXIT
 echo "=== $(date) verb=${1:-}"
 
 # The game folders: edit paths.conf (created at the first start), one key=value per line.

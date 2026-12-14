@@ -14,4 +14,4 @@ En local (Ubuntu 24.04) : `bash packaging/arm-linux/ci-deps.sh && bash packaging
    Autres dossiers : éditer `paths.conf` (créé au premier lancement).
 4. Lancer d'abord `check`, puis `game`.
 
-Journal : `home/wipeout/logs/launch.log`.
+Journal : `Download/wipeout/wipeout-launch.log` (copie de `home/wipeout/logs/launch.log`).
