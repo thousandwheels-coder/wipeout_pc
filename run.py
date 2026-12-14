@@ -202,6 +202,9 @@ def main():
     if reverted:
         print('Graphics: the last restart never reached the game; previous options restored', flush=True)
     env.update(graphics_options.environment(graphics))
+    size = graphics_options.resolution_size(graphics['render_resolution'])
+    if env.get('GOW3_FILL_SCREEN') == '1' and size and size[0] / size[1] > 1.9:
+        env['GOW3_STRETCH'] = '1'
     if not env.get('GOW3_FSR411_DIR') and not (PORT / 'fsr4_411').is_dir() and (data / 'fsr4_411').is_dir():
         env['GOW3_FSR411_DIR'] = str(data / 'fsr4_411')
 

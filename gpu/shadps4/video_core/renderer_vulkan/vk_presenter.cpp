@@ -653,6 +653,21 @@ Frame* Presenter::PrepareFrame(const Libraries::VideoOut::BufferAttributeGroup& 
         runtime.FlushBarriers();
     }
     expected_ratio = static_cast<float>(image_size.width) / static_cast<float>(image_size.height);
+    // gow3: with an ultrawide patch the camera is wider than the display buffer can be: a 16:9
+    // buffer then holds a squeezed picture, and filling the window gives it its shape back.
+    static const bool stretch = [] {
+        const char* value = std::getenv("GOW3_STRETCH");
+        return value && value[0] == '1';
+    }();
+    static vk::Extent2D logged_size{};
+    if (logged_size != image_size) {
+        logged_size = image_size;
+        std::printf("Display buffer: %ux%u%s\n", image_size.width, image_size.height,
+                    stretch ? ", stretched to fill the window" : "");
+    }
+    if (const auto window = swapchain.GetExtent(); stretch && window.width && window.height) {
+        expected_ratio = static_cast<float>(window.width) / static_cast<float>(window.height);
+    }
 
     // gow3: FSR 1, RCAS and its strength come from the in-game menu, every frame.
     const auto& graphics = Gow3Settings::Get();

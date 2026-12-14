@@ -46,11 +46,17 @@ if [ -n "$GOW3_PATCH_DIR" ] && [ -d "$GOW3_PATCH_DIR" ]; then export GOW3_PATCH_
 INI="$DATA/gow3.ini"
 if [ ! -f "$DATA/defaults-0.1.2" ]; then
     [ -f "$INI" ] || printf 'engine_fps=60\nfps_limit=60\n' > "$INI"
-    for setting in render_resolution=1600x720 upscaler=none display_mode=borderless; do
+    for setting in render_resolution=1600x720 upscaler=off display_mode=borderless; do
         sed -i "/^${setting%%=*}=/d" "$INI"
         echo "$setting" >> "$INI"
     done
     : > "$DATA/defaults-0.1.2"
+fi
+# 0.1.2 wrote upscaler=none, a name the game ignores: FSR 3.1 stayed on. Once.
+if [ ! -f "$DATA/defaults-0.1.3" ]; then
+    [ -f "$INI" ] && sed -i '/^upscaler=/d' "$INI"
+    echo upscaler=off >> "$INI"
+    : > "$DATA/defaults-0.1.3"
 fi
 export GOW3_GAME_DIR GOW3_DATA_DIR="$DATA" GOW3_USER_DIR="$DATA/user" GOW3_PROBE="$TREE/bin/gow3-probe"
 export GOW3_FILL_SCREEN=1
