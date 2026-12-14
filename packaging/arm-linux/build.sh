@@ -34,7 +34,7 @@ cmake -S gpu -B "$out/gpu" -G Ninja -DCMAKE_TOOLCHAIN_FILE="$tc" \
     -Dtsl-robin-map_DIR="$headers/share/cmake/tsl-robin-map" \
     -DVulkanMemoryAllocator_DIR="$headers/share/cmake/VulkanMemoryAllocator" \
     -DBoost_DIR="$boost_dir" -DZydis_DIR="$sysroot/usr/lib/aarch64-linux-gnu/cmake/zydis"
-ninja -C "$out/gpu" gow3gpu
+ninja -C "$out/gpu" -k 0 gow3gpu
 
 echo "==> 3/4 gow3-probe"
 cc=(clang --target=aarch64-linux-gnu --sysroot="$sysroot" -fuse-ld=lld)

@@ -18,6 +18,9 @@ fi
 # Ubuntu ships tsl-robin-map's headers without a CMake package.
 mkdir -p "$prefix/share/cmake/tsl-robin-map" "$prefix/include"
 cp -R /usr/include/tsl "$prefix/include/"
+# Boost (header only) is not in the sysroot, and with --sysroot the compiler no longer searches the
+# host's /usr/include: the headers go beside the other host-provided ones.
+cp -R /usr/include/boost "$prefix/include/"
 cat > "$prefix/share/cmake/tsl-robin-map/tsl-robin-mapConfig.cmake" <<'CMAKE'
 if(NOT TARGET tsl::robin_map)
     add_library(tsl::robin_map INTERFACE IMPORTED)
