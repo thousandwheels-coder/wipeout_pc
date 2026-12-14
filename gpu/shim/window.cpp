@@ -121,6 +121,19 @@ WindowSDL::WindowSDL(s32 width_, s32 height_, const char* title) : width{width_}
 // mode. Window thread only (SDL). The swapchain follows the size events.
 void WindowSDL::ApplyDisplayMode(int mode) {
     display_mode = mode;
+    // nixport: the X server has no window manager, so fullscreen requests leave the window where
+    // and as large as it was created. Place a borderless window over the whole screen instead.
+    if (const char* fill = std::getenv("GOW3_FILL_SCREEN"); fill && fill[0] == '1') {
+        SDL_Rect screen{};
+        if (SDL_GetDisplayBounds(SDL_GetPrimaryDisplay(), &screen)) {
+            SDL_SetWindowBordered(window, false);
+            SDL_SetWindowSize(window, screen.w, screen.h);
+            SDL_SetWindowPosition(window, screen.x, screen.y);
+            SDL_SyncWindow(window);
+            std::printf("Window: filling the screen, %dx%d\n", screen.w, screen.h);
+            return;
+        }
+    }
     if (mode == Gow3Graphics::Windowed) {
         SDL_SetWindowFullscreen(window, false);
     } else {

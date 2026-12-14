@@ -10,6 +10,8 @@ DATA="${GOW3_HOME:-$PKG/home/wipeout}"
 CONF="$DATA/paths.conf"
 HOST="${FXD_ROOT:-/data/user/0/ro.cobrabm.fexdroid/files/rootfs}"
 mkdir -p "$DATA/logs" "$DATA/user"
+# shadPS4 creates $HOME/.local/share/shadPS4 one level only (--cpu-features, --gamepad abort without it).
+mkdir -p "${HOME:-$PKG/home}/.local/share"
 LOG="$DATA/logs/launch.log"
 # When the script ends: the tail of the log goes to the session log (in NixPort's report) and a
 # copy to the shared storage, where a file manager can open it.
@@ -39,11 +41,19 @@ GOW3_PATCH_DIR="${GOW3_PATCH_DIR:-$(conf patch_dir)}"
 [ -f "$GOW3_GAME_DIR/eboot.bin" ] || { echo "No eboot.bin in '$GOW3_GAME_DIR': edit $CONF"; exit 2; }
 if [ -n "$GOW3_PATCH_DIR" ] && [ -d "$GOW3_PATCH_DIR" ]; then export GOW3_PATCH_DIR; else unset GOW3_PATCH_DIR; fi
 
-# Mobile defaults, written once: the in-game menu changes them afterwards.
-if [ ! -f "$DATA/gow3.ini" ]; then
-    printf 'render_resolution=720p\nengine_fps=60\nfps_limit=60\nupscaler=fsr3\n' > "$DATA/gow3.ini"
+# Mobile defaults, written once (and once over the 0.1.1 settings): the in-game menu changes
+# them afterwards.
+INI="$DATA/gow3.ini"
+if [ ! -f "$DATA/defaults-0.1.2" ]; then
+    [ -f "$INI" ] || printf 'engine_fps=60\nfps_limit=60\n' > "$INI"
+    for setting in render_resolution=1600x720 upscaler=none display_mode=borderless; do
+        sed -i "/^${setting%%=*}=/d" "$INI"
+        echo "$setting" >> "$INI"
+    done
+    : > "$DATA/defaults-0.1.2"
 fi
 export GOW3_GAME_DIR GOW3_DATA_DIR="$DATA" GOW3_USER_DIR="$DATA/user" GOW3_PROBE="$TREE/bin/gow3-probe"
+export GOW3_FILL_SCREEN=1
 export GOW3_EXPERIMENTAL_UPSCALER=1 GOW3_DISCORD=0 PYTHONDONTWRITEBYTECODE=1
 
 export SDL_VIDEODRIVER=x11 DISPLAY="${DISPLAY:-:0}" SDL_JOYSTICK_HIDAPI=0
