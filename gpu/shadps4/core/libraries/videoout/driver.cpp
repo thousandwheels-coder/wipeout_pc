@@ -8,7 +8,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <time.h>
-#include <x86intrin.h>
+#include "gow3_arch.h"
 #ifdef _WIN32
 #include <windows.h>
 #endif

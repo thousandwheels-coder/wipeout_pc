@@ -1,0 +1,55 @@
+#!/bin/sh
+# Entry point of the nixport package: the session environment, then run.py.
+#   game    play     check    lists the PS4 imports the runtime lacks     vulkan   driver test
+set -eu
+TREE=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+PKG=$(dirname "$TREE")
+DATA="${GOW3_HOME:-${HOME:-$PKG/home}/wipeout}"
+CONF="$DATA/paths.conf"
+HOST="${FXD_ROOT:-/data/user/0/ro.cobrabm.fexdroid/files/rootfs}"
+mkdir -p "$DATA/logs" "$DATA/user"
+exec >> "$DATA/logs/launch.log" 2>&1
+echo "=== $(date) verb=${1:-}"
+
+# The game folders: edit paths.conf (created at the first start), one key=value per line.
+if [ ! -f "$CONF" ]; then
+    cat > "$CONF" <<'CONF'
+game_dir=/storage/emulated/0/Download/wipeout/CUSA05670
+patch_dir=/storage/emulated/0/Download/wipeout/CUSA05670-patch
+CONF
+fi
+conf() { sed -n "s/^$1=//p" "$CONF" | tail -1 | tr -d '\r'; }
+GOW3_GAME_DIR="${GOW3_GAME_DIR:-$(conf game_dir)}"
+GOW3_PATCH_DIR="${GOW3_PATCH_DIR:-$(conf patch_dir)}"
+[ -f "$GOW3_GAME_DIR/eboot.bin" ] || { echo "No eboot.bin in '$GOW3_GAME_DIR': edit $CONF"; exit 2; }
+if [ -n "$GOW3_PATCH_DIR" ] && [ -d "$GOW3_PATCH_DIR" ]; then export GOW3_PATCH_DIR; else unset GOW3_PATCH_DIR; fi
+
+# Mobile defaults, written once: the in-game menu changes them afterwards.
+if [ ! -f "$DATA/gow3.ini" ]; then
+    printf 'render_resolution=720p\nengine_fps=60\nfps_limit=60\nupscaler=fsr3\n' > "$DATA/gow3.ini"
+fi
+export GOW3_GAME_DIR GOW3_DATA_DIR="$DATA" GOW3_USER_DIR="$DATA/user" GOW3_PROBE="$TREE/bin/gow3-probe"
+export GOW3_EXPERIMENTAL_UPSCALER=1 GOW3_DISCORD=0 PYTHONDONTWRITEBYTECODE=1
+
+export SDL_VIDEODRIVER=x11 DISPLAY="${DISPLAY:-:0}" SDL_JOYSTICK_HIDAPI=0
+export MESA_VK_WSI_DEBUG=sw MESA_VK_WSI_PRESENT_MODE=relaxed
+export FEXDROID_PRESENT="${FEXDROID_PRESENT:-$HOST/tmp/fxpresent.sock}"
+export PULSE_SERVER="${PULSE_SERVER:-unix:$HOST/tmp/pulse/native}" PULSE_LATENCY_MSEC=60
+export LD_LIBRARY_PATH="$TREE/lib:$HOST/usr/lib/aarch64-linux-gnu${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+# The virtual gamepad is loaded by the game process itself (src/probe.c).
+if [ -f "$HOST/usr/lib/fexdroid/libfexpad.so" ]; then
+    export GOW3_PAD_LIB="$HOST/usr/lib/fexdroid/libfexpad.so"
+fi
+
+PY="$HOST/usr/bin/python3.13"
+LOADER="$HOST/usr/lib/aarch64-linux-gnu/ld-linux-aarch64.so.1"
+py() {
+    if [ -x "$LOADER" ] && [ -x "$PY" ]; then "$LOADER" "$PY" "$@"; else python3 "$@"; fi
+}
+cd "$TREE"
+case "${1:-game}" in
+    game)   py run.py ;;
+    check)  py run.py --check-imports ;;
+    vulkan) "$GOW3_PROBE" --vulkan-only ;;
+    *)      echo "usage: entry.sh game|check|vulkan"; exit 2 ;;
+esac

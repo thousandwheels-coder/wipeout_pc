@@ -1,0 +1,26 @@
+# ARM64 test package for nixport. Runs on every push to the arm64 branch (a "Run workflow"
+# button only shows for workflows of the default branch).
+name: ARM64 port package
+
+on:
+  push:
+    branches: [arm64]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - name: Dependencies
+        run: bash packaging/arm-linux/ci-deps.sh
+      - name: Build
+        run: bash packaging/arm-linux/build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wipeout-port
+          path: packaging/arm-linux/dist/wipeout-port.zip
+          if-no-files-found: error

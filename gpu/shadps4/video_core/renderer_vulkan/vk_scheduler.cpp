@@ -11,6 +11,7 @@
 #endif
 #include <functional>
 
+#include "gow3_arch.h"
 #include "gow3_copy.h"
 #include "video_core/renderer_vulkan/vk_gpu_profiler.h"
 #include "gow3_toggles.h"

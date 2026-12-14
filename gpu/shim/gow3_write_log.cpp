@@ -13,7 +13,7 @@
 #include <ucontext.h>
 #include <unistd.h>
 #endif
-#include <x86intrin.h>
+#include "gow3_arch.h"
 
 namespace Gow3WriteLog {
 namespace {
@@ -93,6 +93,10 @@ extern "C" void gow3gpu_dump_guest_writes(void* ucontext) {
     // The loader passes EXCEPTION_POINTERS (see signal_context.cpp).
     const CONTEXT* c = static_cast<const EXCEPTION_POINTERS*>(ucontext)->ContextRecord;
     const std::uint64_t regs[] = {c->Rax, c->Rbx, c->Rcx, c->Rdx, c->Rsi, c->Rdi, c->R14, c->R15};
+#elif !defined(__x86_64__)
+    (void)ucontext; /* the guest registers are printed by the loader (probe.c) */
+    const std::uint64_t regs[8] = {};
+    return;
 #else
     const auto* uc = static_cast<const ucontext_t*>(ucontext);
     const auto* g = uc->uc_mcontext.gregs;

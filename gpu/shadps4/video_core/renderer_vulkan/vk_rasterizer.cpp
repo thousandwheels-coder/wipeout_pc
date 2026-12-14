@@ -5,6 +5,7 @@
 #include <type_traits>
 #include <utility>
 #include <xxhash.h>
+#include "gow3_arch.h"
 #include "video_core/renderer_vulkan/ui_composition.h"
 #include "gow3_settings.h"
 #include "gow3_toggles.h"

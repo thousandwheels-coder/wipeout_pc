@@ -8,6 +8,7 @@
 #include "runtime_online.h"
 #include "runtime.h"
 #include "cpu_check.h"
+#include "gport_guest_cpu.h"
 #include "isa_rewrite.h"
 #include "orb_hook.h"
 #include "cheat_hook.h"
@@ -19,8 +20,8 @@
 #ifdef _WIN32
 #include "redzone.h"
 #endif
-#if !defined(__x86_64__) || !defined(__GNUC__)
-#error This prototype requires x86-64 GCC or Clang (including MinGW).
+#if !(defined(__x86_64__) || defined(__aarch64__)) || !defined(__GNUC__)
+#error This prototype requires x86-64 or AArch64 GCC or Clang (including MinGW).
 #endif
 #ifdef _WIN32
 #include <windows.h>
@@ -111,8 +112,8 @@ static ABI __attribute__((noreturn)) void unresolved(uint32_t id, uintptr_t argu
     printf("STOP: first unsupported PS4 import: %s (index %u)\n", names[id], id);
     printf("API: %s\n", runtime_import_name(names[id]));
     printf("Caller return offset: 0x%" PRIxPTR "; first argument: 0x%" PRIxPTR "\n",
-           (uintptr_t)__builtin_return_address(0) - (uintptr_t)image, argument);
-    uintptr_t caller=(uintptr_t)__builtin_return_address(0)-(uintptr_t)image;
+           gport_guest_cpu_return_address((uintptr_t)__builtin_return_address(0)) - (uintptr_t)image, argument);
+    uintptr_t caller=gport_guest_cpu_return_address((uintptr_t)__builtin_return_address(0))-(uintptr_t)image;
     for (uint64_t m=0;m<module_count;++m)
         if (caller>=modules[m].base && caller-modules[m].base<modules[m].size)
             printf("Caller in linked module %" PRIu64 " (%s): +0x%" PRIxPTR "\n",m,m==0 ? "libc.prx" : "system module",caller-modules[m].base);
@@ -122,7 +123,7 @@ static ABI __attribute__((noreturn)) void unresolved(uint32_t id, uintptr_t argu
     fflush(NULL);
     _exit(20); /* no destructors: GPU, audio and guest threads are still running */
 }
-#ifndef _WIN32
+#if !defined(_WIN32) && defined(GUEST_CPU_NATIVE)
 /* enter_on_stack(entry, arg0, arg1, stack_top): call entry(arg0,arg1) on a new stack. */
 void enter_on_stack(void *entry, void *arg0, void *arg1, void *top);
 __asm__(".text\n.globl enter_on_stack\nenter_on_stack:\n"
@@ -583,10 +584,13 @@ static uint64_t patch_tcb_loads(const Segment *segments, uint64_t count) {
 }
 #endif
 #ifndef _WIN32
+#ifdef GUEST_CPU_NATIVE
 /* ucontext gregs of IsaRegs.gpr (x86 numbering). */
 static const int isa_gregs[16]={REG_RAX,REG_RCX,REG_RDX,REG_RBX,REG_RSP,REG_RBP,REG_RSI,REG_RDI,
                                 REG_R8,REG_R9,REG_R10,REG_R11,REG_R12,REG_R13,REG_R14,REG_R15};
+#endif
 static void fault(int sig, siginfo_t *info, void *context) {
+#ifdef GUEST_CPU_NATIVE
     if (sig == SIGTRAP && isa_table) {
         /* An int3 ISA site (RIP is past the CC byte); any other trap ends in the report below. */
         greg_t *g = ((ucontext_t *)context)->uc_mcontext.gregs;
@@ -601,8 +605,11 @@ static void fault(int sig, siginfo_t *info, void *context) {
             return;
         }
     }
+#endif
     /* GPU page tracking (write-protected guest pages) is resolved first. */
     if (gpu_enabled && sig == SIGSEGV && gow3gpu_handle_fault(context, info->si_addr)) return;
+    /* Faults the guest CPU itself raises (JIT bookkeeping, unaligned atomics). */
+    if (gport_guest_cpu_handle_fault(sig, info, context)) return;
     /* A speculative guest memory read (runtime_memory.c) failed: resume its recovery point. */
     if ((sig == SIGSEGV || sig == SIGBUS) && runtime_fault_recover) {
         sigjmp_buf *recover = runtime_fault_recover;
@@ -614,8 +621,9 @@ static void fault(int sig, siginfo_t *info, void *context) {
         siglongjmp(*recover, 1);
     }
     /* The process is terminating: dladdr/snprintf are acceptable here. */
-    ucontext_t *uc = context;
-    uintptr_t rip = (uintptr_t)uc->uc_mcontext.gregs[REG_RIP];
+    GuestRegs regs;
+    const int in_guest = gport_guest_cpu_signal_regs(context, &regs);
+    uintptr_t rip = in_guest == GUEST_CPU_IN_GUEST ? (uintptr_t)regs.rip : gport_guest_cpu_host_pc(context);
     char line[512];
     Dl_info where;
     int site = isa_table ? isa_rewrite_site_of_stub(isa_table, rip) : -1;
@@ -632,6 +640,18 @@ static void fault(int sig, siginfo_t *info, void *context) {
     else
         snprintf(line, sizeof(line), "Fault (signal %d) at RIP %p, address %p\n", sig, (void *)rip, info->si_addr);
     { ssize_t written_=write(2, line, strlen(line)); (void)written_; }
+#ifndef GUEST_CPU_NATIVE
+    if (in_guest) {
+        snprintf(line, sizeof(line), "  guest rip = image+0x%llx\n", (unsigned long long)(regs.rip - (uintptr_t)image));
+        { ssize_t written_=write(2, line, strlen(line)); (void)written_; }
+        static const char *const names_[GUEST_GPRS] = {"rax","rcx","rdx","rbx","rsp","rbp","rsi","rdi",
+                                                      "r8","r9","r10","r11","r12","r13","r14","r15"};
+        for (unsigned r = 0; r < GUEST_GPRS; ++r) {
+            snprintf(line, sizeof(line), "  guest %s = 0x%llx\n", names_[r], (unsigned long long)regs.gpr[r]);
+            { ssize_t written_=write(2, line, strlen(line)); (void)written_; }
+        }
+    }
+#endif
     if (gpu_enabled) gow3gpu_dump_guest_writes(context);
     /* Host call chain (frames with unwind info; guest frames end it). */
     void *frames[32];
@@ -658,11 +678,14 @@ static void write_hex(char *out, uint64_t v) {
 }
 static void dump_frames(ucontext_t *uc) {
     char line[] = "  tid=0000000000000000 rip=0000000000000000 image-relative=0000000000000000 host-relative=0000000000000000\n";
-    uintptr_t rip=(uintptr_t)uc->uc_mcontext.gregs[REG_RIP], rbp=(uintptr_t)uc->uc_mcontext.gregs[REG_RBP];
+    GuestRegs regs;
+    const int in_guest = gport_guest_cpu_signal_regs(uc, &regs);
+    uintptr_t rip = in_guest ? (uintptr_t)regs.rip : gport_guest_cpu_host_pc(uc);
+    uintptr_t rbp = in_guest ? (uintptr_t)regs.gpr[GUEST_RBP] : 0;
     uint64_t tid=(uint64_t)gettid();
     /* First argument register: the lock address when a thread waits on a futex. */
     char arg[]="  tid=0000000000000000 rdi=0000000000000000\n";
-    write_hex(arg+6,tid); write_hex(arg+27,(uint64_t)uc->uc_mcontext.gregs[REG_RDI]);
+    write_hex(arg+6,tid); write_hex(arg+27,in_guest ? regs.gpr[GUEST_RDI] : 0);
     { ssize_t written_=write(2,arg,sizeof(arg)-1); (void)written_; }
     for (int depth=0; depth<24; ++depth) {
         write_hex(line+6,tid); write_hex(line+27,rip); write_hex(line+59,rip-(uintptr_t)image); write_hex(line+90,rip-exe_base);
@@ -1003,7 +1026,7 @@ static void install_wipeout_logs(Segment *segments, uint64_t count, int which) {
     static const unsigned char sub128[] = {0x48, 0x81, 0xec, 0x80, 0, 0, 0}, add128[] = {0x48, 0x81, 0xc4, 0x80, 0, 0, 0};
     memcpy(p, sub128, 7); p += 7;
     for (int x = 0; x < 8; ++x) { const unsigned char mov[6] = {0xf3, 0x0f, 0x7f, (unsigned char)(0x44 | x << 3), 0x24, (unsigned char)(x * 16)}; memcpy(p, mov, 6); p += 6; }
-    const uintptr_t report_helper = (uintptr_t)wipeout_game_error;
+    const uintptr_t report_helper = gport_guest_cpu_host_function((void *)wipeout_game_error);
     *p++ = 0x48; *p++ = 0xb8; memcpy(p, &report_helper, 8); p += 8; *p++ = 0xff; *p++ = 0xd0; /* mov rax,helper; call rax */
     for (int x = 0; x < 8; ++x) { const unsigned char mov[6] = {0xf3, 0x0f, 0x6f, (unsigned char)(0x44 | x << 3), 0x24, (unsigned char)(x * 16)}; memcpy(p, mov, 6); p += 6; }
     memcpy(p, add128, 7); p += 7;
@@ -1018,7 +1041,7 @@ static void install_wipeout_logs(Segment *segments, uint64_t count, int which) {
                                          0x49, 0x8b, 0xb4, 0x1c, 0x18, 0x01, 0, 0}; /* mov rsi,[r12+rbx+118h] */
     memcpy(p, save, sizeof(save)); p += sizeof(save);
     memcpy(p, args, sizeof(args)); p += sizeof(args);
-    const uintptr_t slot_helper = (uintptr_t)wipeout_model_not_loaded;
+    const uintptr_t slot_helper = gport_guest_cpu_host_function((void *)wipeout_model_not_loaded);
     *p++ = 0x48; *p++ = 0xb8; memcpy(p, &slot_helper, 8); p += 8; *p++ = 0xff; *p++ = 0xd0;
     static const unsigned char add8[] = {0x48, 0x83, 0xc4, 0x08};
     memcpy(p, add8, 4); p += 4;
@@ -1026,6 +1049,7 @@ static void install_wipeout_logs(Segment *segments, uint64_t count, int which) {
     memcpy(p, slot_original, SLOT_LENGTH); p += SLOT_LENGTH;
     put_jump(p, (uintptr_t)(image + SLOT + SLOT_LENGTH));
     protect(stubs, page_size, 5);
+    gport_guest_cpu_code((uintptr_t)stubs, page_size);
     /* rel32 jumps: the stubs are in the low mapping right after the image (allocate). */
     if (((which & 1) && !install_jump(REPORT, REPORT_LENGTH, stubs)) ||
         ((which & 2) && !install_jump(SLOT, SLOT_LENGTH, slot_stub))) {
@@ -1168,6 +1192,10 @@ void runtime_restart(void) {
  * in missing. */
 static int cpu_supported(char *missing, size_t size) {
     missing[0] = 0;
+#ifndef GUEST_CPU_NATIVE
+    (void)size;
+    return 1;
+#else
     const char *check = getenv("GOW3_CPU_CHECK");
     if (check && !strcmp(check, "0")) return 1;
     const CpuFeatureWords words = cpu_feature_words();
@@ -1178,6 +1206,7 @@ static int cpu_supported(char *missing, size_t size) {
     }
     cpu_missing_sets = cpu_missing_rewritable(words, missing, size);
     return 1;
+#endif
 }
 
 int main(int argc, char **argv) {
@@ -1190,6 +1219,12 @@ int main(int argc, char **argv) {
 #endif
     if (argc == 2 && !strcmp(argv[1], "--vulkan-only")) return vulkan_smoke();
     char missing[128];
+#ifndef GUEST_CPU_NATIVE
+    /* The Android host's virtual gamepad is preloaded into this process only (entry.sh). */
+    const char *pad_lib=getenv("GOW3_PAD_LIB");
+    if (pad_lib && !dlopen(pad_lib,RTLD_NOW|RTLD_GLOBAL)) fprintf(stderr,"pad shim: %s\n",dlerror());
+#endif
+    gport_guest_cpu_init(runtime_low_map);
     if (argc == 2 && !strcmp(argv[1], "--cpu-features")) {
         if (!cpu_supported(missing, sizeof missing)) return 20;
         if (cpu_missing_sets) printf("CPU: missing %s\n", missing);
@@ -1447,11 +1482,13 @@ int main(int argc, char **argv) {
     unsigned char *traps = allocate(round_page((import_count + 1) * 32));
     unsigned char *data_traps = allocate((import_count + 1) * page_size);
     protect(data_traps, (import_count + 1) * page_size, 0);
+    gport_guest_cpu_code((uintptr_t)image, round_page(size));
+    gport_guest_cpu_code((uintptr_t)traps, round_page((import_count + 1) * 32));
+    const uintptr_t handler = gport_guest_cpu_host_function((void *)unresolved);
     for (uint64_t i = 0; i < import_count; ++i) {
         unsigned char *t = traps + i * 32;
         /* SysV: mov edi, index; movabs rax, handler; jmp rax. No fake return values. */
         uint32_t index = (uint32_t)i;
-        uintptr_t handler = (uintptr_t)unresolved;
         t[0] = 0x48; t[1] = 0x89; t[2] = 0xfe; /* mov rsi,rdi: preserve arg0 */
         t[3] = 0xbf; memcpy(t + 4, &index, 4);
         t[8] = 0x48; t[9] = 0xb8; memcpy(t + 10, &handler, 8);
@@ -1463,7 +1500,9 @@ int main(int argc, char **argv) {
                         : (uintptr_t)image + relocs[i].value;
         if (relocs[i].kind) {
             uintptr_t resolved = runtime_resolve(names[relocs[i].value], relocs[i].kind == 2);
-            if (resolved) value = resolved + relocs[i].addend;
+            /* Host functions handed to the guest are wrapped (a plain cast on x86-64 hosts). */
+            if (resolved && relocs[i].kind == 1) value = gport_guest_cpu_host_function((void *)resolved);
+            else if (resolved) value = resolved + relocs[i].addend;
             else if (native_libc && bindings[relocs[i].value]) {
                 uint64_t address=bindings[relocs[i].value];
                 if (binding_kinds[relocs[i].value]!=relocs[i].kind || !mapped(segments,ns,address,relocs[i].addend+1)) fail("native export kind/range mismatch");
@@ -1496,7 +1535,11 @@ int main(int argc, char **argv) {
     char hooks_sfo[4096], hooks_serial[32]="";
     snprintf(hooks_sfo,sizeof(hooks_sfo),"%s/sce_sys/param.sfo",app0 ? app0 : ".");
     sfo_value(hooks_sfo,"TITLE_ID",hooks_serial,sizeof(hooks_serial),NULL);
+    #ifdef GUEST_CPU_NATIVE
     const int game_hooks=gpu_enabled && !strcmp(hooks_serial,"CUSA01623");
+#else
+    const int game_hooks=0;
+#endif
     if (game_hooks) install_orb_multiplier(segments, ns, size);
     if (game_hooks) install_cheats(segments, ns, size);
     if (game_hooks) install_actor_watch(segments, ns, size);
@@ -1552,8 +1595,8 @@ int main(int argc, char **argv) {
         /* Dependencies start in link order (libc first), as the PS4 dynamic linker does. */
         for (uint64_t m=0;m<module_count;++m) {
             printf("Starting linked module %" PRIu64 " at image offset 0x%" PRIx64 "; native bindings=%" PRIu64 "\n",m,modules[m].init,nb);
-            typedef int (ABI *ModuleInit)(uint64_t,void *,void *);
-            int result=((ModuleInit)(image+modules[m].init))(0,NULL,NULL);
+            const uint64_t init_args[3]={0,0,0};
+            int result=(int)gport_guest_cpu_call((uintptr_t)(image+modules[m].init),3,init_args);
             printf("Module %" PRIu64 " initializer returned %d\n",m,result);
             if (result) fail("module initializer failed");
         }
@@ -1575,7 +1618,13 @@ int main(int argc, char **argv) {
     enum { MAIN_STACK=8*1024*1024 };
     unsigned char *stack=runtime_low_map(MAIN_STACK,PROT_READ|PROT_WRITE);
     if (!stack) fail("cannot allocate guest main stack");
+#ifdef GUEST_CPU_NATIVE
     enter_on_stack(image+entry,&params,(void *)guest_exit,stack+MAIN_STACK-64);
+#else
+    gport_guest_cpu_thread_stack(stack+MAIN_STACK-64,MAIN_STACK-64);
+    const uint64_t entry_args[2]={(uintptr_t)&params,gport_guest_cpu_host_function((void *)guest_exit)};
+    gport_guest_cpu_call((uintptr_t)(image+entry),2,entry_args);
+#endif
 #endif
     fail("entry unexpectedly returned");
 }

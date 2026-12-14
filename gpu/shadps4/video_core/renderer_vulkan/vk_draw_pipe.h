@@ -27,7 +27,7 @@
 #include <cstring>
 #include <memory>
 #include <thread>
-#include <x86intrin.h>
+#include "gow3_arch.h"
 
 #include "common/assert.h"
 #include "common/thread.h"

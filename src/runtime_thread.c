@@ -7,6 +7,7 @@
  * the same 9-byte instruction with another displacement. */
 #define _GNU_SOURCE
 #include "runtime.h"
+#include "gport_guest_cpu.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -20,7 +21,6 @@
 #else
 #include <sys/syscall.h>
 #include <sys/mman.h>
-#include <asm/prctl.h>
 #endif
 #define ERR(n) ((int32_t)(UINT32_C(0x80020000)|(n)))
 #define ATTR_MAGIC UINT32_C(0x41545452)
@@ -46,6 +46,8 @@ typedef struct GuestThread {
     ThreadAttr attr;
     char name[32];
     int detached, finished, joined, host_owned;
+    unsigned char *guest_stack; /* guest CPU only: guest frames do not run on the pthread stack */
+    size_t guest_stack_size;
 #ifdef _WIN32
     gow3_jmp_buf exit_jump; /* no SEH unwinding through guest frames */
 #else
@@ -83,9 +85,7 @@ static void set_gs(void *base) {
 }
 #define tls_block_alloc(size) _aligned_malloc(size,64)
 #else
-static void set_gs(void *base) {
-    if (syscall(SYS_arch_prctl,ARCH_SET_GS,(unsigned long)base)) { perror("STOP: arch_prctl(ARCH_SET_GS)"); exit(21); }
-}
+static void set_gs(void *base) { gport_guest_cpu_set_gs(base); }
 #define tls_block_alloc(size) aligned_alloc(64,size)
 #endif
 /* Build TCB/static TLS for the calling host thread and point GS at it. */
@@ -143,10 +143,28 @@ static void set_guest_fpu(void) {
         once=1;
     }
     if (!value) return;
-    uint32_t mxcsr=value;
-    uint16_t fpucw=0x037f;
+    static uint32_t mxcsr;
+    static uint16_t fpucw=0x037f;
+    mxcsr=value;
+#ifdef GUEST_CPU_NATIVE
     __asm__ volatile("ldmxcsr %0" : : "m"(mxcsr));
     __asm__ volatile("fldcw %0" : : "m"(fpucw));
+#else
+    /* The guest's control registers live in the guest CPU: load them with guest code. */
+    static const unsigned char load[]={0x0f,0xae,0x17,0xd9,0x2e,0xc3}; /* ldmxcsr [rdi]; fldcw [rsi]; ret */
+    static unsigned char *stub;
+    pthread_mutex_lock(&lock);
+    if (!stub) {
+        stub=runtime_low_map(sizeof(load),PROT_READ|PROT_WRITE);
+        if (!stub) { fputs("STOP: cannot allocate the guest FPU stub\n",stderr); exit(21); }
+        memcpy(stub,load,sizeof(load));
+        mprotect(stub,sizeof(load),PROT_READ|PROT_EXEC);
+        gport_guest_cpu_code((uintptr_t)stub,sizeof(load));
+    }
+    pthread_mutex_unlock(&lock);
+    const uint64_t args[2]={(uintptr_t)&mxcsr,(uintptr_t)&fpucw};
+    gport_guest_cpu_call((uintptr_t)stub,2,args);
+#endif
 }
 void runtime_thread_attach_main(void) {
     GuestThread *t=runtime_thread_current();
@@ -274,14 +292,19 @@ static void set_host_name(const char *name) {
 #define exit_setjmp(t) setjmp((t)->exit_jump)
 #define exit_longjmp(t) longjmp((t)->exit_jump,1)
 #endif
+#define HOST_STACK_MIN ((size_t)2*1024*1024)
 static void *host_start(void *p) {
     GuestThread *t=p;
     attach(t);
     set_host_name(t->name);
+    if (t->guest_stack) gport_guest_cpu_thread_stack(t->guest_stack+t->guest_stack_size,t->guest_stack_size);
     set_guest_fpu();
-    if (!exit_setjmp(t)) t->result=t->entry(t->argument);
+    const uint64_t argument=(uintptr_t)t->argument;
+    if (!exit_setjmp(t)) t->result=(void *)(uintptr_t)gport_guest_cpu_call((uintptr_t)t->entry,1,&argument);
+    else gport_guest_cpu_abandon();
     runtime_thread_keys_cleanup();
     pthread_mutex_lock(&lock); t->finished=1; ++exited; pthread_mutex_unlock(&lock);
+    gport_guest_cpu_thread_end();
     return t->result;
 }
 static int32_t create(GuestThread **out,ThreadAttr **attr_slot,GuestEntry entry,void *argument,const char *name) {
@@ -303,9 +326,18 @@ static int32_t create(GuestThread **out,ThreadAttr **attr_slot,GuestEntry entry,
      * guest code has no stack probes and would step over the guard page. */
     pthread_attr_setstacksize(&host,stack_bytes);
 #else
+#ifdef GUEST_CPU_NATIVE
     void *stack_memory=runtime_low_map(stack_bytes,PROT_READ|PROT_WRITE);
     if (stack_memory) pthread_attr_setstack(&host,stack_memory,stack_bytes);
     else pthread_attr_setstacksize(&host,stack_bytes);
+#else
+    /* Guest frames get their own stack below 1 TiB; the pthread stack runs the JIT and the HLE,
+     * which need more than a small guest thread asks for. */
+    t->guest_stack=runtime_low_map((size_t)stack,PROT_READ|PROT_WRITE);
+    if (!t->guest_stack) { fputs("STOP: cannot allocate a guest thread stack\n",stderr); exit(21); }
+    t->guest_stack_size=(size_t)stack;
+    pthread_attr_setstacksize(&host,stack_bytes<HOST_STACK_MIN ? HOST_STACK_MIN : stack_bytes);
+#endif
 #endif
     publish(t);
     /* Publish the handle before the thread can run and inspect itself. */

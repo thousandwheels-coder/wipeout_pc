@@ -10,6 +10,7 @@
  * prints the callers with the most live memory, and how that changed, every 10 s. */
 #define _GNU_SOURCE
 #include "runtime.h"
+#include "gport_guest_cpu.h"
 #include "gpu/gow3gpu.h"
 #include <inttypes.h>
 #include <pthread.h>
@@ -18,6 +19,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#ifndef GUEST_CPU_NATIVE
+#include <sys/mman.h>
+#endif
 
 enum { GHIDRA_BASE = 0x1000000, VTABLE = 0x19977f0, HANDLE_A = 0x2212548, HEAP_A = 0x2212568,
        ALLOC_FN = 0x17f0af0, FREE_IMPL = 0x17f0f00, FREE_PROLOGUE = 12 };
@@ -26,15 +30,19 @@ enum { SLOTS = 1 << 17, CALLERS = 2048, SHOWN = 12 };
 static const unsigned char free_prologue[FREE_PROLOGUE] = {0x55, 0x48, 0x89, 0xe5, 0x41, 0x57,
                                                            0x41, 0x56, 0x41, 0x55, 0x41, 0x54};
 
-typedef ABI uint64_t (*AllocFn)(void *handle, uint64_t size, uint64_t align, uint64_t flags);
-typedef ABI void (*FreeFn)(void *heap, uint64_t address);
 
-static AllocFn original_alloc;
-static FreeFn original_free; /* free_trampoline */
+/* Guest code: reached through gport_guest_cpu_call (a plain call on x86-64). */
+static uintptr_t original_alloc;
+static uintptr_t original_free; /* free_trampoline, or its guest stub */
+static uint64_t guest_alloc(void *handle, uint64_t size, uint64_t align, uint64_t flags) {
+    const uint64_t args[4]={(uintptr_t)handle,size,align,flags};
+    return gport_guest_cpu_call(original_alloc,4,args);
+}
 /* The free's first instructions (free_prologue), then a jump back past them. Part of this
  * program rather than code written to memory allocated executable, so it is the same on
  * Windows and Linux. Its type is FreeFn's: called through a pointer of another calling
  * convention (Windows' default), clang drops the call as undefined. */
+#ifdef GUEST_CPU_NATIVE
 uint64_t gow3_heap_free_resume __attribute__((used)); /* the free's code past the prologue */
 __attribute__((naked)) static ABI void free_trampoline(__attribute__((unused)) void *heap,
                                                       __attribute__((unused)) uint64_t address) {
@@ -50,6 +58,7 @@ __attribute__((naked)) static ABI void free_trampoline(__attribute__((unused)) v
             "jmp *gow3_heap_free_resume(%rip)");
 #endif
 }
+#endif
 static uint64_t image_base;
 static void *heap_a;      /* the handle */
 static void *heap_a_impl; /* the heap object behind it */
@@ -347,9 +356,9 @@ static void track(uint64_t address, uint64_t size, uint64_t caller, uint64_t ali
 
 
 static ABI uint64_t traced_alloc(void *handle, uint64_t size, uint64_t align, uint64_t flags) {
-    const uint64_t caller = (uint64_t)__builtin_return_address(0);
+    const uint64_t caller = (uint64_t)gport_guest_cpu_return_address((uintptr_t)__builtin_return_address(0));
     const uint64_t block_size = size & 0xffffffffu;
-    if (handle != heap_a) return original_alloc(handle, size, align, flags);
+    if (handle != heap_a) return guest_alloc(handle, size, align, flags);
     const uint64_t game_caller = caller - image_base + GHIDRA_BASE;
     const int top = game_caller >= RT_FN_START && game_caller < RT_FN_END;
     uint64_t address = 0;
@@ -374,9 +383,9 @@ static ABI uint64_t traced_alloc(void *handle, uint64_t size, uint64_t align, ui
             if (address) own_counters((int64_t)block_size, 1);
         }
         pthread_rwlock_unlock(&lock);
-        if (!own_ready) address = original_alloc(handle, size, align, flags);
+        if (!own_ready) address = guest_alloc(handle, size, align, flags);
     } else {
-        address = original_alloc(handle, size, align, flags);
+        address = guest_alloc(handle, size, align, flags);
     }
     if (!address) {
         /* The game draws or copies into what it gets back: a null here is a GPU write to
@@ -490,7 +499,8 @@ static ABI void traced_free(void *heap, uint64_t address) {
                        (unsigned long long)address);
         }
     } else {
-        original_free(heap, address);
+        const uint64_t args[2]={(uintptr_t)heap,address};
+        gport_guest_cpu_call(original_free,2,args);
     }
     /* The heap never unmaps, so without this the GPU's copies of every track's textures stayed
      * cached after the game let them go (1.3 -> 6.8 GB of images over a few VR races). */
@@ -576,12 +586,26 @@ void runtime_heap_trace_install(unsigned char *image, uint64_t size) {
         printf("Heap trace: the GPU heap's code is not as expected; not tracing\n");
         return;
     }
-    original_alloc = (AllocFn)alloc_ptr;
+    original_alloc = (uintptr_t)alloc_ptr;
     heap_a = image + (HANDLE_A - GHIDRA_BASE);
     heap_a_impl = image + (HEAP_A - GHIDRA_BASE);
+#ifdef GUEST_CPU_NATIVE
     gow3_heap_free_resume = (uint64_t)(free_code + FREE_PROLOGUE);
-    original_free = free_trampoline;
-    const uint64_t hooked_alloc = (uint64_t)traced_alloc, hooked_free = (uint64_t)traced_free;
+    original_free = (uintptr_t)free_trampoline;
+#else
+    /* The same as free_trampoline, written as guest code: the prologue, then jmp [rip] back. */
+    unsigned char *stub = runtime_low_map(FREE_PROLOGUE + 14, PROT_READ | PROT_WRITE);
+    if (!stub) { fputs("STOP: cannot allocate the heap hook's stub\n", stderr); exit(21); }
+    const uint64_t resume = (uint64_t)(free_code + FREE_PROLOGUE);
+    memcpy(stub, free_prologue, FREE_PROLOGUE);
+    memcpy(stub + FREE_PROLOGUE, "\xff\x25\0\0\0\0", 6);
+    memcpy(stub + FREE_PROLOGUE + 6, &resume, 8);
+    mprotect(stub, FREE_PROLOGUE + 14, PROT_READ | PROT_EXEC);
+    gport_guest_cpu_code((uintptr_t)stub, FREE_PROLOGUE + 14);
+    original_free = (uintptr_t)stub;
+#endif
+    const uint64_t hooked_alloc = gport_guest_cpu_host_function((void *)traced_alloc),
+                   hooked_free = gport_guest_cpu_host_function((void *)traced_free);
     memcpy(image + vtable + 0x10, &hooked_alloc, 8);
     unsigned char jump[FREE_PROLOGUE] = {0x48, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0xff, 0xe0};
     memcpy(jump + 2, &hooked_free, 8); /* mov rax, traced_free; jmp rax */

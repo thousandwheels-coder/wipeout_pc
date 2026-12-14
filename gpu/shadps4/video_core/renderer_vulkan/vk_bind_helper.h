@@ -9,7 +9,7 @@
 #include <atomic>
 #include <chrono>
 #include <thread>
-#include <x86intrin.h>
+#include "gow3_arch.h"
 
 #include "common/thread.h"
 #include "common/types.h"

@@ -8,6 +8,7 @@
 #define _GNU_SOURCE
 #define _CRT_RAND_S /* rand_s */
 #include "runtime.h"
+#include "gport_guest_cpu.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -676,12 +677,12 @@ static int ue4_setres(const char *text) {
     if (!cvar) { printf("Native output: r.SetRes not found\n"); return 0; }
     uintptr_t vtable=*(const uintptr_t *)cvar;
     if (vtable<lo || vtable>=hi) { printf("Native output: unexpected r.SetRes object\n"); return 0; }
-    typedef uint32_t (ABI *GetFlags)(uintptr_t);
-    typedef void (ABI *Set)(uintptr_t, const uint16_t *, uint32_t);
     uintptr_t get_flags=*(const uintptr_t *)(vtable+0x20), set=*(const uintptr_t *)(vtable+0x68);
     if (get_flags<lo || get_flags>=hi || set<lo || set>=hi) { printf("Native output: unexpected r.SetRes methods\n"); return 0; }
-    uint32_t flags=((GetFlags)get_flags)(cvar)&0xff000000u;
-    ((Set)set)(cvar,value,flags);
+    const uint64_t object=cvar;
+    uint32_t flags=(uint32_t)gport_guest_cpu_call(get_flags,1,&object)&0xff000000u;
+    const uint64_t args[3]={cvar,(uintptr_t)value,flags};
+    gport_guest_cpu_call(set,3,args);
     printf("Native output: r.SetRes %s (live resolution change)\n",text);
     return 1;
 }

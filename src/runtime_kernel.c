@@ -3,6 +3,7 @@
  * use FreeBSD numbering; host errno values never reach the guest directly. */
 #define _GNU_SOURCE
 #include "runtime.h"
+#include "gport_guest_cpu.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -12,7 +13,6 @@
 #include <time.h>
 #include <unistd.h>
 #include <sys/time.h>
-#include <x86intrin.h>
 #ifndef _WIN32
 #include <sys/random.h>
 #include <sys/resource.h>
@@ -95,18 +95,23 @@ static uint64_t tsc_hz;
  * the first game call triggers the 50 ms measurement and the print. */
 static void measure_tsc(void) {
     if (tsc_hz) return;
+#ifndef GUEST_CPU_NATIVE
+    tsc_hz=gport_guest_cpu_tsc_frequency();
+    printf("Runtime: guest TSC %.4f GHz\n",(double)tsc_hz/1e9);
+    return;
+#endif
     struct timespec a,b;
     clock_gettime(CLOCK_MONOTONIC,&a);
-    const uint64_t t0=__rdtsc();
+    const uint64_t t0=gport_guest_cpu_tsc();
     int64_t ns;
     do {
         clock_gettime(CLOCK_MONOTONIC,&b);
         ns=(int64_t)(b.tv_sec-a.tv_sec)*1000000000+(b.tv_nsec-a.tv_nsec);
     } while (ns<50000000);
-    tsc_hz=(uint64_t)((unsigned __int128)(__rdtsc()-t0)*1000000000/(uint64_t)ns);
+    tsc_hz=(uint64_t)((unsigned __int128)(gport_guest_cpu_tsc()-t0)*1000000000/(uint64_t)ns);
     printf("Runtime: TSC %.4f GHz\n",(double)tsc_hz/1e9);
 }
-static ABI uint64_t read_tsc(void) { return __rdtsc(); }
+static ABI uint64_t read_tsc(void) { return gport_guest_cpu_tsc(); }
 static ABI uint64_t tsc_frequency(void) { measure_tsc(); return tsc_hz; }
 /* Shared with the GPU library so flip/label timestamps use the guest's clock. */
 uint64_t runtime_process_time_us(void) { return process_time(); }
@@ -275,7 +280,7 @@ static ABI int32_t thread_once(int32_t *once,void (ABI *routine)(void)) {
         int32_t state=__atomic_load_n(once,__ATOMIC_ACQUIRE);
         if (state==1) return 0;
         if (state==0 && __atomic_compare_exchange_n(once,&state,2,0,__ATOMIC_ACQ_REL,__ATOMIC_ACQUIRE)) {
-            routine();
+            gport_guest_cpu_call((uintptr_t)routine,0,NULL);
             __atomic_store_n(once,1,__ATOMIC_RELEASE);
             return 0;
         }
@@ -319,7 +324,8 @@ void runtime_thread_keys_cleanup(void) {
             void *value=key_values[i];
             if (!value || !keys[i].used || !keys[i].destructor) continue;
             key_values[i]=NULL; any=1;
-            keys[i].destructor(value);
+            const uint64_t argument=(uintptr_t)value;
+            gport_guest_cpu_call((uintptr_t)keys[i].destructor,1,&argument);
         }
         if (!any) break;
     }
