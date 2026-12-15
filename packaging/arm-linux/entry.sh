@@ -10,25 +10,6 @@ DATA="${GOW3_HOME:-$PKG/home/wipeout}"
 CONF="$DATA/paths.conf"
 HOST="${FXD_ROOT:-/data/user/0/ro.cobrabm.fexdroid/files/rootfs}"
 mkdir -p "$DATA/logs" "$DATA/user"
-
-# The saves outlive a reinstall: a copy of <user>/savedata and gow3.ini is kept in the shared
-# storage (every 60 s while playing and at the end), and put back when the package starts empty.
-# To start from nothing, delete that folder.
-SAVE_BACKUP="${GOW3_SAVE_BACKUP:-/storage/emulated/0/Download/wipeout/save-backup}"
-if [ ! -d "$DATA/user/savedata" ] && [ -d "$SAVE_BACKUP/user/savedata" ]; then
-    cp -R "$SAVE_BACKUP/user/savedata" "$DATA/user/" 2>/dev/null || true
-    [ ! -f "$SAVE_BACKUP/gow3.ini" ] || cp "$SAVE_BACKUP/gow3.ini" "$DATA/gow3.ini" 2>/dev/null || true
-    echo "Saves restored from $SAVE_BACKUP"
-fi
-backup_saves() {
-    [ -d "$DATA/user/savedata" ] || return 0
-    mkdir -p "$SAVE_BACKUP/user" 2>/dev/null || return 0
-    cp -R "$DATA/user/savedata" "$SAVE_BACKUP/user/" 2>/dev/null || true
-    [ ! -f "$DATA/gow3.ini" ] || cp "$DATA/gow3.ini" "$SAVE_BACKUP/gow3.ini" 2>/dev/null || true
-}
-keep_saves() {
-    while sleep 60; do backup_saves; done
-}
 # shadPS4 creates $HOME/.local/share/shadPS4 one level only (--cpu-features, --gamepad abort without it).
 mkdir -p "${HOME:-$PKG/home}/.local/share"
 LOG="$DATA/logs/launch.log"
@@ -39,8 +20,6 @@ exec 3>&1
 finish() {
     status=$?
     [ -z "${SAMPLER:-}" ] || kill "$SAMPLER" 2>/dev/null || true
-    [ -z "${KEEPER:-}" ] || kill "$KEEPER" 2>/dev/null || true
-    backup_saves
     echo "=== exit $status"
     tail -n 150 "$LOG" >&3 2>/dev/null || true
     cp "$LOG" "$SHARED_LOG" 2>/dev/null || true
@@ -82,6 +61,9 @@ if [ ! -f "$DATA/defaults-0.1.3" ]; then
 fi
 export GOW3_GAME_DIR GOW3_DATA_DIR="$DATA" GOW3_USER_DIR="$DATA/user" GOW3_PROBE="$TREE/bin/gow3-probe"
 export GOW3_FILL_SCREEN=1
+# Game language: 2 is French for this European copy (CUSA05670); 18 is English. GOW3_LANGUAGE in
+# env.txt overrides it.
+export GOW3_LANGUAGE="${GOW3_LANGUAGE:-2}"
 export GOW3_EXPERIMENTAL_UPSCALER=1 GOW3_DISCORD=0 PYTHONDONTWRITEBYTECODE=1
 
 export SDL_VIDEODRIVER=x11 DISPLAY="${DISPLAY:-:0}" SDL_JOYSTICK_HIDAPI=0
@@ -100,21 +82,20 @@ py() {
     if [ -x "$LOADER" ] && [ -x "$PY" ]; then "$LOADER" "$PY" "$@"; else python3 "$@"; fi
 }
 cd "$TREE"
-# Settings to try without a new build: KEY=VALUE lines (FEX_, GOW3_ or MESA_) in this file.
+# Settings to try without a new build: KEY=VALUE lines (FEX_, GOW3_, MESA_ or TU_, the Turnip
+# driver's debug options such as TU_DEBUG=noubwc) in this file.
 EXTRA="${GOW3_EXTRA_ENV:-/storage/emulated/0/Download/wipeout/env.txt}"
 if [ -f "$EXTRA" ]; then
     while IFS= read -r line || [ -n "$line" ]; do
         line=$(printf '%s' "$line" | tr -d '\r')
         case "$line" in
-            FEX_*=*|GOW3_*=*|MESA_*=*) export "$line"; echo "env.txt: $line" ;;
+            FEX_*=*|GOW3_*=*|MESA_*=*|TU_*=*) export "$line"; echo "env.txt: $line" ;;
         esac
     done < "$EXTRA"
 fi
 sample_cpu() {
     py cpu_sample.py &
     SAMPLER=$!
-    keep_saves &
-    KEEPER=$!
 }
 case "${1:-game}" in
     game)   sample_cpu; py run.py ;;
