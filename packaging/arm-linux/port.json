@@ -2,7 +2,7 @@
   "schema": "nixport.port.v1",
   "id": "wipeout-pc",
   "name": "WipEout Omega Collection (test ARM64)",
-  "version": "0.1.6",
+  "version": "0.1.7",
   "appimage": "WipEout-arm64.AppImage",
   "description": "wipeout_pc sur ARM64 : FEXCore pour le code du jeu, shadPS4 et Turnip natifs. Version experimentale.",
   "upstream": "https://github.com/AbdelmoumenDeghbouche/wipeout_pc",

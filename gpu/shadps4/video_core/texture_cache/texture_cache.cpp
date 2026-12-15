@@ -2228,6 +2228,30 @@ void TextureCache::GarbageCollectImages() {
         }
     }
     runtime.GetStagingPool().SetLowMemory(total_used_memory >= pressure_gc_memory);
+    {
+        // gow3: one line every 15 s with the GPU memory, to see whether it grows from one circuit
+        // load to the next (device lost after a few loads on Adreno).
+        static auto last_mem_log = std::chrono::steady_clock::now();
+        const auto mem_now = std::chrono::steady_clock::now();
+        if (mem_now - last_mem_log >= std::chrono::seconds(15)) {
+            last_mem_log = mem_now;
+            VmaBudget mem_budgets[VK_MAX_MEMORY_HEAPS]{};
+            vmaGetHeapBudgets(instance.GetAllocator(), mem_budgets);
+            const VkPhysicalDeviceMemoryProperties* mem_heaps{};
+            vmaGetMemoryProperties(instance.GetAllocator(), &mem_heaps);
+            u64 mem_blocks = 0, mem_allocations = 0;
+            for (u32 heap = 0; heap < mem_heaps->memoryHeapCount; ++heap) {
+                if (mem_heaps->memoryHeaps[heap].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) {
+                    mem_blocks += mem_budgets[heap].statistics.blockBytes;
+                    mem_allocations += mem_budgets[heap].statistics.allocationBytes;
+                }
+            }
+            std::printf("GPU memory: device %llu MiB of %llu MiB, VMA blocks %llu MiB, allocations %llu MiB\n",
+                        (unsigned long long)(instance.CanReportMemoryUsage() ? instance.GetDeviceMemoryUsage() >> 20 : 0),
+                        (unsigned long long)(instance.CanReportMemoryUsage() ? instance.GetDeviceMemoryBudgetNow() >> 20 : 0),
+                        (unsigned long long)(mem_blocks >> 20), (unsigned long long)(mem_allocations >> 20));
+        }
+    }
     if (Gow3Stats::enabled) {
         static auto last = std::chrono::steady_clock::now();
         const auto now = std::chrono::steady_clock::now();

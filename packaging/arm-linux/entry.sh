@@ -10,6 +10,25 @@ DATA="${GOW3_HOME:-$PKG/home/wipeout}"
 CONF="$DATA/paths.conf"
 HOST="${FXD_ROOT:-/data/user/0/ro.cobrabm.fexdroid/files/rootfs}"
 mkdir -p "$DATA/logs" "$DATA/user"
+
+# The saves outlive a reinstall: a copy of <user>/savedata and gow3.ini is kept in the shared
+# storage (every 60 s while playing and at the end), and put back when the package starts empty.
+# To start from nothing, delete that folder.
+SAVE_BACKUP="${GOW3_SAVE_BACKUP:-/storage/emulated/0/Download/wipeout/save-backup}"
+if [ ! -d "$DATA/user/savedata" ] && [ -d "$SAVE_BACKUP/user/savedata" ]; then
+    cp -R "$SAVE_BACKUP/user/savedata" "$DATA/user/" 2>/dev/null || true
+    [ ! -f "$SAVE_BACKUP/gow3.ini" ] || cp "$SAVE_BACKUP/gow3.ini" "$DATA/gow3.ini" 2>/dev/null || true
+    echo "Saves restored from $SAVE_BACKUP"
+fi
+backup_saves() {
+    [ -d "$DATA/user/savedata" ] || return 0
+    mkdir -p "$SAVE_BACKUP/user" 2>/dev/null || return 0
+    cp -R "$DATA/user/savedata" "$SAVE_BACKUP/user/" 2>/dev/null || true
+    [ ! -f "$DATA/gow3.ini" ] || cp "$DATA/gow3.ini" "$SAVE_BACKUP/gow3.ini" 2>/dev/null || true
+}
+keep_saves() {
+    while sleep 60; do backup_saves; done
+}
 # shadPS4 creates $HOME/.local/share/shadPS4 one level only (--cpu-features, --gamepad abort without it).
 mkdir -p "${HOME:-$PKG/home}/.local/share"
 LOG="$DATA/logs/launch.log"
@@ -20,6 +39,8 @@ exec 3>&1
 finish() {
     status=$?
     [ -z "${SAMPLER:-}" ] || kill "$SAMPLER" 2>/dev/null || true
+    [ -z "${KEEPER:-}" ] || kill "$KEEPER" 2>/dev/null || true
+    backup_saves
     echo "=== exit $status"
     tail -n 150 "$LOG" >&3 2>/dev/null || true
     cp "$LOG" "$SHARED_LOG" 2>/dev/null || true
@@ -92,6 +113,8 @@ fi
 sample_cpu() {
     py cpu_sample.py &
     SAMPLER=$!
+    keep_saves &
+    KEEPER=$!
 }
 case "${1:-game}" in
     game)   sample_cpu; py run.py ;;
