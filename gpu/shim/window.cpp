@@ -24,6 +24,16 @@ void ToggleMousePause() {
 // large for the screen's usable area (with room for the title bar) opens maximized, restoring to that
 // size shrunk to fit. The picture is scaled to the window either way. True when shrunk.
 static bool StartSize(s32& width, s32& height) {
+    // nixport: the host's display bridge can crash when a window is resized after creation, so the
+    // window opens at the screen's size from the start (ApplyDisplayMode then has nothing to change).
+    if (const char* fill = std::getenv("GOW3_FILL_SCREEN"); fill && fill[0] == '1') {
+        SDL_Rect screen{};
+        if (SDL_GetDisplayBounds(SDL_GetPrimaryDisplay(), &screen) && screen.w > 0 && screen.h > 0) {
+            width = screen.w;
+            height = screen.h;
+            return false;
+        }
+    }
     constexpr int title_room = 48;
     const std::vector<std::string> names = Gow3Graphics::ResolutionNames();
     const int index = std::clamp(Gow3Settings::Get().render_resolution.load(), 0, int(names.size()) - 1);
@@ -127,7 +137,11 @@ void WindowSDL::ApplyDisplayMode(int mode) {
         SDL_Rect screen{};
         if (SDL_GetDisplayBounds(SDL_GetPrimaryDisplay(), &screen)) {
             SDL_SetWindowBordered(window, false);
-            SDL_SetWindowSize(window, screen.w, screen.h);
+            int now_w = 0, now_h = 0;
+            SDL_GetWindowSize(window, &now_w, &now_h);
+            if (now_w != screen.w || now_h != screen.h) {
+                SDL_SetWindowSize(window, screen.w, screen.h);
+            }
             SDL_SetWindowPosition(window, screen.x, screen.y);
             SDL_SyncWindow(window);
             std::printf("Window: filling the screen, %dx%d\n", screen.w, screen.h);

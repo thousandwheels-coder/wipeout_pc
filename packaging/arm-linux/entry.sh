@@ -95,7 +95,7 @@ sample_cpu() {
 }
 case "${1:-game}" in
     game)   sample_cpu; py run.py ;;
-    game-direct) unset MESA_VK_WSI_DEBUG; sample_cpu; py run.py ;;
+    game-direct) sample_cpu; py run.py ;;
     check)  py run.py --check-imports ;;
     vulkan) "$GOW3_PROBE" --vulkan-only ;;
     *)      echo "usage: entry.sh game|game-direct|check|vulkan"; exit 2 ;;
