@@ -61,6 +61,12 @@ if [ ! -f "$DATA/defaults-0.1.3" ]; then
 fi
 export GOW3_GAME_DIR GOW3_DATA_DIR="$DATA" GOW3_USER_DIR="$DATA/user" GOW3_PROBE="$TREE/bin/gow3-probe"
 export GOW3_FILL_SCREEN=1
+# Phone render resolutions only (20:9, like the screen); the in-game menu lists just these.
+# GOW3_ALLOWED_RESOLUTIONS in env.txt overrides it.
+export GOW3_ALLOWED_RESOLUTIONS="${GOW3_ALLOWED_RESOLUTIONS:-1600x720;1280x576;1120x504}"
+# FSR 1 scales a render resolution smaller than the window up (nothing happens at 1600x720, where
+# the picture is as large as the window). GOW3_FSR1=0 in env.txt turns it off.
+export GOW3_FSR1="${GOW3_FSR1:-1}"
 # Game language: 2 is French for this European copy (CUSA05670); 18 is English. GOW3_LANGUAGE in
 # env.txt overrides it.
 export GOW3_LANGUAGE="${GOW3_LANGUAGE:-2}"

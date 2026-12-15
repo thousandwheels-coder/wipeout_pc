@@ -35,7 +35,8 @@ inline constexpr std::array<std::string_view, 24> Resolutions = {
 /// The resolutions to choose from: the built-in ones, then those of the enabled mods' patch files
 /// (GOW3_EXTRA_RESOLUTIONS, ";"-separated sizes such as "3440x1440"; run.py sets it at every start).
 /// GOW3_ALLOWED_RESOLUTIONS, when set, keeps only the built-in names it lists (same syntax); a per-game
-/// profile uses it to hide sizes whose resolution patch does nothing for that game.
+/// profile uses it to hide sizes whose resolution patch does nothing for that game (a profile that lists
+/// only extra sizes, as WipEout's phone sizes, shows just those; native only when nothing else is left).
 inline std::vector<std::string> ResolutionNames() {
     const auto split = [](const char* value) {
         std::vector<std::string_view> out;
@@ -52,12 +53,12 @@ inline std::vector<std::string> ResolutionNames() {
         const std::vector<std::string_view> keep = split(allowed);
         for (const auto& r : Resolutions)
             if (std::find(keep.begin(), keep.end(), r) != keep.end()) names.emplace_back(r);
-        if (names.empty()) names.emplace_back(Resolutions[0]);  // never show an empty list
     } else {
         names.assign(Resolutions.begin(), Resolutions.end());
     }
     for (const auto& name : split(std::getenv("GOW3_EXTRA_RESOLUTIONS")))
         if (std::find(names.begin(), names.end(), name) == names.end()) names.emplace_back(name);
+    if (names.empty()) names.emplace_back(Resolutions[0]);  // never show an empty list
     return names;
 }
 /// The menu label of a resolution name (as the launcher, graphics_options.resolution_label: name, exact

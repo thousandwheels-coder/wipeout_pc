@@ -227,6 +227,12 @@ void Load() {
             Set(v, key, value);
         }
     }
+    // FSR 1 has no menu control and a saved value never turns it on (Set above), so only the environment
+    // does: the Android package sets GOW3_FSR1=1 for its small render resolutions.
+    if (const char* fsr1 = std::getenv("GOW3_FSR1"); fsr1 && fsr1[0]) {
+        v.fsr1 = fsr1[0] != '0';
+        std::printf("Settings: FSR 1 %s (GOW3_FSR1)\n", v.fsr1.load() ? "on" : "off");
+    }
     v.startup_preset = v.preset;
     v.startup_upscaler = v.upscaler;
     v.startup_object_motion = v.object_motion;

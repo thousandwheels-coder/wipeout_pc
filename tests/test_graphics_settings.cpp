@@ -107,7 +107,7 @@ int main() {
 
     {
         // GOW3_ALLOWED_RESOLUTIONS keeps only the listed built-ins (WipEout profile); extras still follow,
-        // repeated or unknown names are ignored, and an all-unknown list still shows native.
+        // repeated or unknown names are ignored, and an all-unknown list shows only the extras, or native when there are none.
         _putenv_s("GOW3_ALLOWED_RESOLUTIONS", "native;2560x1080;5120x2160");
         _putenv_s("GOW3_EXTRA_RESOLUTIONS", "3440x1440");
         const auto filtered = G::ResolutionNames();
@@ -118,7 +118,9 @@ int main() {
                std::string_view(G::ResolutionLabel(filtered[2])) == "5120 × 2160 · 21:9 (beta)" &&
                std::string_view(G::ResolutionLabel(filtered[3])) == "3440 × 1440 · 21:9 (beta)");
         _putenv_s("GOW3_ALLOWED_RESOLUTIONS", "nope");
-        assert(G::ResolutionNames().front() == "native" && G::ResolutionNames().size() == 2);
+        assert(G::ResolutionNames().front() == "3440x1440" && G::ResolutionNames().size() == 1);
+        _putenv_s("GOW3_EXTRA_RESOLUTIONS", "");
+        assert(G::ResolutionNames().front() == "native" && G::ResolutionNames().size() == 1);
         _putenv_s("GOW3_ALLOWED_RESOLUTIONS", "");
         _putenv_s("GOW3_EXTRA_RESOLUTIONS", "");
     }

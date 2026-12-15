@@ -193,7 +193,8 @@ def main():
     # A game's own sizes beyond the shared list (WipEout's 2880x1800, #110) come from its profile.
     import game_profiles
     own = game_profiles.PROFILES.get(patches.game_title_id(env.get('GOW3_GAME_DIR', PORT.parent / 'CUSA01623')), {})
-    own = own.get('env', {}).get('GOW3_ALLOWED_RESOLUTIONS', '').split(';')
+    # GOW3_ALLOWED_RESOLUTIONS in the environment (the Android package sets the phone's sizes) wins over the profile's.
+    own = (env.get('GOW3_ALLOWED_RESOLUTIONS') or own.get('env', {}).get('GOW3_ALLOWED_RESOLUTIONS', '')).split(';')
     extra_resolutions = list(dict.fromkeys(s for s in [*patches.resolution_names(mod_patch_files), *own]
                                            if s and s not in graphics_options.RESOLUTIONS))
     env['GOW3_EXTRA_RESOLUTIONS'] = ';'.join(extra_resolutions)
