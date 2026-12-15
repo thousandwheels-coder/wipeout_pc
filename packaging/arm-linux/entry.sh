@@ -1,6 +1,6 @@
 #!/bin/sh
 # Entry point of the nixport package: the session environment, then run.py.
-#   game    play     check    lists the PS4 imports the runtime lacks     vulkan   driver test
+#   game    play     game-direct  play with frames sent straight to the host (test)     check    lists the PS4 imports the runtime lacks     vulkan   driver test
 set -eu
 TREE=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 PKG=$(dirname "$TREE")
@@ -19,6 +19,7 @@ SHARED_LOG="${GOW3_SHARED_LOG:-/storage/emulated/0/Download/wipeout/wipeout-laun
 exec 3>&1
 finish() {
     status=$?
+    [ -z "${SAMPLER:-}" ] || kill "$SAMPLER" 2>/dev/null || true
     echo "=== exit $status"
     tail -n 150 "$LOG" >&3 2>/dev/null || true
     cp "$LOG" "$SHARED_LOG" 2>/dev/null || true
@@ -78,9 +79,24 @@ py() {
     if [ -x "$LOADER" ] && [ -x "$PY" ]; then "$LOADER" "$PY" "$@"; else python3 "$@"; fi
 }
 cd "$TREE"
+# Settings to try without a new build: KEY=VALUE lines (FEX_, GOW3_ or MESA_) in this file.
+EXTRA="${GOW3_EXTRA_ENV:-/storage/emulated/0/Download/wipeout/env.txt}"
+if [ -f "$EXTRA" ]; then
+    while IFS= read -r line || [ -n "$line" ]; do
+        line=$(printf '%s' "$line" | tr -d '\r')
+        case "$line" in
+            FEX_*=*|GOW3_*=*|MESA_*=*) export "$line"; echo "env.txt: $line" ;;
+        esac
+    done < "$EXTRA"
+fi
+sample_cpu() {
+    py cpu_sample.py &
+    SAMPLER=$!
+}
 case "${1:-game}" in
-    game)   py run.py ;;
+    game)   sample_cpu; py run.py ;;
+    game-direct) unset MESA_VK_WSI_DEBUG; sample_cpu; py run.py ;;
     check)  py run.py --check-imports ;;
     vulkan) "$GOW3_PROBE" --vulkan-only ;;
-    *)      echo "usage: entry.sh game|check|vulkan"; exit 2 ;;
+    *)      echo "usage: entry.sh game|game-direct|check|vulkan"; exit 2 ;;
 esac

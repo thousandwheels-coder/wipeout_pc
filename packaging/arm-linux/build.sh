@@ -62,6 +62,7 @@ mkdir -p "$appdir/bin/gpu" "$appdir/lib"
 install -m755 "$out/bin/gow3-probe" "$appdir/bin/"
 install -m755 "$out/gpu/libgow3gpu.so" "$out/fex/libgportcpu.so" "$appdir/bin/gpu/"
 install -m755 packaging/arm-linux/entry.sh packaging/arm-linux/AppRun "$appdir/"
+install -m644 packaging/arm-linux/cpu_sample.py "$appdir/"
 install -m644 run.py "$appdir/"
 cp -R scripts patches launcher "$appdir/"
 find "$appdir" -name __pycache__ -prune -exec rm -r {} +
