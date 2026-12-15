@@ -741,6 +741,7 @@ void runtime_set_target_fps(double fps) {
  * game sets its own lower budget. Called from scePadReadState on the game's thread. */
 void runtime_cube_budget_poll(void) {
     static int state=-1; /* -1: not checked, 0: off, 1: on */
+    static int forced; /* GOW3_CUBE_FACES=1..6: always this many faces a frame (0: follow the frame rate) */
     static unsigned char *image;
     static uint32_t last_frame;
     static uint64_t last_us, restored_us, good_since_us, hold_us=1500000;
@@ -755,11 +756,16 @@ void runtime_cube_budget_poll(void) {
         const int known=image && runtime_image_size()>0x103ece8+sizeof(uint32_t) && image[0x62d479]==0xb0 &&
                         image[0x62d47a]==0x06 && image[0x5fe058]==0x8a && image[0x5fe059]==0x05;
         state=wanted && known;
-        if (state) printf("Reflection cubes: the camera ship's cube follows the frame rate (6 or 3 faces a frame)\n");
+        const char *faces=getenv("GOW3_CUBE_FACES");
+        forced=faces ? atoi(faces) : 0;
+        if (forced<1 || forced>6) forced=0;
+        if (state && forced) printf("Reflection cubes: fixed at %d faces a frame (GOW3_CUBE_FACES)\n",forced);
+        else if (state) printf("Reflection cubes: the camera ship's cube follows the frame rate (6 or 3 faces a frame)\n");
         else if (mode && wanted) printf("Reflection cubes: GOW3_CUBE_BUDGET is not available for this game build\n");
     }
     if (!state) return;
     unsigned char *const budget=image+0xed4875;
+    if (forced) { if (*budget>forced) *budget=(unsigned char)forced; return; } /* again after a track load's 0xff */
     if (image[0x1012811]>1 || image[0x1012810]) { /* two players, VR: the game's own budget */
         if (wrote && *budget==3) *budget=found;
         low=wrote=0; last_us=0; good_since_us=0;
