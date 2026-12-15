@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include <atomic>
+#include <set>
 #include <type_traits>
 #include <utility>
 #include <xxhash.h>
@@ -328,6 +329,16 @@ void Rasterizer::PrepareRenderState(const GraphicsPipeline* pipeline) {
         hud_draw = !scene;
     }
     prev_target = address;
+    // gow3: the size of every render target the game draws into, each logged once: the render
+    // resolution the game really uses (the patch names one; the display buffer is another matter).
+    if (cb_descs[0].first) {
+        static std::set<u64> seen_target_sizes;
+        const auto& target_size = texture_cache.GetImage(cb_descs[0].first).info.size;
+        if (seen_target_sizes.size() < 64 &&
+            seen_target_sizes.insert(u64(target_size.width) << 32 | target_size.height).second) {
+            std::printf("Render target size: %ux%u\n", target_size.width, target_size.height);
+        }
+    }
 
     if (GetEffectiveDepthStencilState(regs).needs_attachment) {
         const auto htile_address = regs.depth_htile_data_base.GetAddress();

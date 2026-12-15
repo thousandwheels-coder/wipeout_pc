@@ -202,6 +202,12 @@ def main():
     graphics, reverted = graphics_options.prepare(env['GOW3_CONFIG'], out / 'graphics_state.json', extra_resolutions)
     if reverted:
         print('Graphics: the last restart never reached the game; previous options restored', flush=True)
+    # GOW3_RENDER_RESOLUTION (env.txt on Android) picks the render resolution whatever the menu saved.
+    forced = env.get('GOW3_RENDER_RESOLUTION', '')
+    if forced and forced in graphics_options.resolutions(extra_resolutions):
+        graphics['render_resolution'] = forced
+    print(f"Graphics: render resolution {graphics['render_resolution']}"
+          f"{' (GOW3_RENDER_RESOLUTION)' if forced and forced == graphics['render_resolution'] else ''}", flush=True)
     env.update(graphics_options.environment(graphics))
     size = graphics_options.resolution_size(graphics['render_resolution'])
     if env.get('GOW3_FILL_SCREEN') == '1' and size and size[0] / size[1] > 1.9:
