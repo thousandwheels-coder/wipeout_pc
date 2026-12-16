@@ -77,30 +77,13 @@
     "NONE",
     "NONE"
    ],
-   "scale": 0.85,
-   "x": 0.915,
-   "y": 0.265,
+   "scale": 0.8,
+   "x": 0.245,
+   "y": 0.055,
    "toggleSwitch": false,
    "text": "",
    "iconId": 0,
    "icon": "upgrade"
-  },
-  {
-   "type": "BUTTON",
-   "shape": "ROUND_RECT",
-   "bindings": [
-    "GAMEPAD_BUTTON_SELECT",
-    "NONE",
-    "NONE",
-    "NONE"
-   ],
-   "scale": 0.85,
-   "x": 0.915,
-   "y": 0.38,
-   "toggleSwitch": false,
-   "text": "",
-   "iconId": 0,
-   "icon": "pause"
   },
   {
    "type": "BUTTON",
@@ -118,40 +101,6 @@
    "text": "",
    "iconId": 0,
    "icon": "gear"
-  },
-  {
-   "type": "BUTTON",
-   "shape": "ROUND_RECT",
-   "bindings": [
-    "KEY_F8",
-    "NONE",
-    "NONE",
-    "NONE"
-   ],
-   "scale": 0.8,
-   "x": 0.245,
-   "y": 0.055,
-   "toggleSwitch": false,
-   "text": "",
-   "iconId": 0,
-   "icon": "trophy"
-  },
-  {
-   "type": "BUTTON",
-   "shape": "ROUND_RECT",
-   "bindings": [
-    "KEY_F9",
-    "NONE",
-    "NONE",
-    "NONE"
-   ],
-   "scale": 0.8,
-   "x": 0.305,
-   "y": 0.055,
-   "toggleSwitch": false,
-   "text": "",
-   "iconId": 0,
-   "icon": "fps"
   },
   {
    "type": "STICK",
@@ -195,8 +144,8 @@
     "GAMEPAD_RIGHT_THUMB_LEFT"
    ],
    "scale": 1.1,
-   "x": 0.89,
-   "y": 0.645,
+   "x": 0.92,
+   "y": 0.4,
    "toggleSwitch": false,
    "text": "",
    "iconId": 0
@@ -211,8 +160,8 @@
     "NONE"
    ],
    "scale": 1.15,
-   "x": 0.66,
-   "y": 0.66,
+   "x": 0.79,
+   "y": 0.77,
    "toggleSwitch": false,
    "text": "",
    "iconId": 0,
@@ -228,8 +177,8 @@
     "NONE"
    ],
    "scale": 1.15,
-   "x": 0.72,
-   "y": 0.56,
+   "x": 0.85,
+   "y": 0.67,
    "toggleSwitch": false,
    "text": "",
    "iconId": 0,
@@ -245,8 +194,8 @@
     "NONE"
    ],
    "scale": 1.15,
-   "x": 0.72,
-   "y": 0.76,
+   "x": 0.85,
+   "y": 0.87,
    "toggleSwitch": false,
    "text": "",
    "iconId": 0,
@@ -262,8 +211,8 @@
     "NONE"
    ],
    "scale": 1.15,
-   "x": 0.78,
-   "y": 0.66,
+   "x": 0.91,
+   "y": 0.77,
    "toggleSwitch": false,
    "text": "",
    "iconId": 0,
