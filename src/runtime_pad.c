@@ -533,6 +533,15 @@ static void read_gamepad(SDL_Gamepad *g, PadData *d) {
         for (size_t i=0;i<pad_map.count;++i)
             if (SDL_GetGamepadButton(g,(SDL_GamepadButton)pad_map.entries[i].source)) d->buttons|=pad_map.entries[i].ps;
         const uint32_t mapped=d->buttons;
+        /* One line per d-pad direction, the first time it arrives: tells a button lost before the
+         * game (NixPort's virtual gamepad) from one the game ignores. */
+        static uint32_t dpad_seen;
+        const uint32_t dpad=mapped & (BTN_UP|BTN_DOWN|BTN_LEFT|BTN_RIGHT) & ~dpad_seen;
+        if (dpad) {
+            dpad_seen|=dpad;
+            printf("Runtime: d-pad received:%s%s%s%s\n",dpad&BTN_UP ? " up" : "",dpad&BTN_DOWN ? " down" : "",
+                   dpad&BTN_LEFT ? " left" : "",dpad&BTN_RIGHT ? " right" : "");
+        }
         d->left_x=axis(SDL_GetGamepadAxis(g,SDL_GAMEPAD_AXIS_LEFTX)); d->left_y=axis(SDL_GetGamepadAxis(g,SDL_GAMEPAD_AXIS_LEFTY));
         d->right_x=axis(SDL_GetGamepadAxis(g,SDL_GAMEPAD_AXIS_RIGHTX)); d->right_y=axis(SDL_GetGamepadAxis(g,SDL_GAMEPAD_AXIS_RIGHTY));
         const int deadzone=gow3gpu_stick_deadzone_percent();

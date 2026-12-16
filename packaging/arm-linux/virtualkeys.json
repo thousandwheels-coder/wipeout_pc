@@ -164,7 +164,7 @@
    ],
    "scale": 1.1,
    "x": 0.13,
-   "y": 0.655,
+   "y": 0.79,
    "toggleSwitch": false,
    "text": "",
    "iconId": 0
@@ -178,27 +178,11 @@
     "GAMEPAD_DPAD_DOWN",
     "GAMEPAD_DPAD_LEFT"
    ],
-   "scale": 0.85,
+   "scale": 1.5,
    "x": 0.135,
-   "y": 0.395,
+   "y": 0.43,
    "toggleSwitch": false,
-   "text": "SWAP",
-   "iconId": 0
-  },
-  {
-   "type": "BUTTON",
-   "shape": "CIRCLE",
-   "bindings": [
-    "MOUSE_MIDDLE_BUTTON",
-    "NONE",
-    "NONE",
-    "NONE"
-   ],
-   "scale": 0.85,
-   "x": 0.115,
-   "y": 0.865,
-   "toggleSwitch": false,
-   "text": "RAGE",
+   "text": "",
    "iconId": 0
   },
   {
