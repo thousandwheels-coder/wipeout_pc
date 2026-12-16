@@ -103,9 +103,27 @@ sample_cpu() {
     py cpu_sample.py &
     SAMPLER=$!
 }
+# The game can fault in the start-up of its libc.prx (libc+0x6d760), at random and before the first
+# picture; the next start usually gets further. That fault alone starts the game again, so the screen
+# only stays black longer. GOW3_START_RETRIES in env.txt changes the limit (0: never).
+START_FAULT='Guest fault (signal 11) at guest offset 0x128d760,'
+play() {
+    retries="${GOW3_START_RETRIES:-15}"
+    attempt=0
+    while :; do
+        first=$(($(wc -l < "$LOG") + 1))
+        status=0
+        py run.py || status=$?
+        [ "$status" -eq 139 ] && [ "$attempt" -lt "$retries" ] &&
+            tail -n "+$first" "$LOG" | grep -qF "$START_FAULT" || return "$status"
+        attempt=$((attempt + 1))
+        echo "Start-up fault: starting the game again ($attempt/$retries)"
+        export GOW3_START_RETRY="$attempt"
+    done
+}
 case "${1:-game}" in
-    game)   sample_cpu; py run.py ;;
-    game-direct) sample_cpu; py run.py ;;
+    game)   sample_cpu; play ;;
+    game-direct) sample_cpu; play ;;
     check)  py run.py --check-imports ;;
     vulkan) "$GOW3_PROBE" --vulkan-only ;;
     *)      echo "usage: entry.sh game|game-direct|check|vulkan"; exit 2 ;;

@@ -382,11 +382,14 @@ def main():
         (user_dir / 'music').mkdir(exist_ok=True)  # custom soundtrack (src/runtime_music.c)
         env.setdefault('GOW3_GPU_USER_DIR', str(user_dir))
         from save_backup import backup
-        try:
-            if made := backup(user_dir, savedata=env.get('GOW3_SAVEDATA_DIR')):
-                print(f'Saves backed up to {made}', flush=True)
-        except OSError as error:
-            print(f'Save backup failed, starting anyway: {error}', flush=True)
+        # An automatic start-up retry (packaging/arm-linux/entry.sh) has the saves of the first try:
+        # copying them again would push the older backups out.
+        if not env.get('GOW3_START_RETRY'):
+            try:
+                if made := backup(user_dir, savedata=env.get('GOW3_SAVEDATA_DIR')):
+                    print(f'Saves backed up to {made}', flush=True)
+            except OSError as error:
+                print(f'Save backup failed, starting anyway: {error}', flush=True)
         this = ['--run'] if getattr(sys, 'frozen', False) else [str(Path(__file__).resolve())]
         # Windows: the probe starts the new launch and ends, so it waits for this process. Linux:
         # the probe replaces itself with the new launch while this process still waits for it.
