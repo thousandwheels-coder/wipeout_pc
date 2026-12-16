@@ -166,6 +166,9 @@ void Save();
 
 /// Render resolution divisor of a preset (1.0 native, 1.5 quality, ...).
 float PresetScale(int preset);
+/// GOW3_SCENE_RASTER ("WxH", set by run.py for the light render resolutions): the scene raster
+/// used while no upscaler runs. false when unset or invalid.
+bool ForcedSceneRaster(unsigned& width, unsigned& height);
 const char* PresetName(int preset);
 const char* UpscalerName(int upscaler);
 

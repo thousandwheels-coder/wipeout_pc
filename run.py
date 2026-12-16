@@ -210,6 +210,15 @@ def main():
           f"{' (GOW3_RENDER_RESOLUTION)' if forced and forced == graphics['render_resolution'] else ''}", flush=True)
     env.update(graphics_options.environment(graphics))
     size = graphics_options.resolution_size(graphics['render_resolution'])
+    # The game keeps its scene at 1920x1080 whatever the resolution patch says (the patch only moves
+    # the camera and a few effect buffers), so the sizes below 1600x720 also shrink the host's scene
+    # raster to the same pixel count in 16:9 (the scene is stretched to the window). GOW3_SCENE_RASTER
+    # (env.txt) overrides it: "WxH", or 0 for none.
+    if size and 'GOW3_SCENE_RASTER' not in env and size[0] * size[1] < 1600 * 720:
+        height = round((size[0] * size[1] * 9 / 16) ** 0.5 / 2) * 2
+        env['GOW3_SCENE_RASTER'] = f'{round(height * 16 / 9 / 2) * 2}x{height}'
+    if env.get('GOW3_SCENE_RASTER') not in (None, '', '0'):
+        print(f"Graphics: scene raster {env['GOW3_SCENE_RASTER']}", flush=True)
     if env.get('GOW3_FILL_SCREEN') == '1' and size and size[0] / size[1] > 1.9:
         env['GOW3_STRETCH'] = '1'
     if not env.get('GOW3_FSR411_DIR') and not (PORT / 'fsr4_411').is_dir() and (data / 'fsr4_411').is_dir():

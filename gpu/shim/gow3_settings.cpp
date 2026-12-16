@@ -375,6 +375,24 @@ float PresetScale(int preset) {
     return scales[std::clamp(preset, 0, PresetCount - 1)];
 }
 
+bool ForcedSceneRaster(unsigned& width, unsigned& height) {
+    static const struct Parsed {
+        unsigned w = 0, h = 0;
+        Parsed() {
+            const char* text = std::getenv("GOW3_SCENE_RASTER");
+            unsigned a = 0, b = 0;
+            if (text && std::sscanf(text, "%ux%u", &a, &b) == 2 && a >= 64 && b >= 64 &&
+                a <= 8192 && b <= 8192) {
+                w = a & ~1u;
+                h = b & ~1u;
+            }
+        }
+    } parsed;
+    width = parsed.w;
+    height = parsed.h;
+    return parsed.w != 0;
+}
+
 const char* PresetName(int preset) {
     static constexpr const char* names[PresetCount] = {"Native AA", "Quality", "Balanced",
                                                        "Performance", "Ultra Performance"};

@@ -345,8 +345,15 @@ bool TemporalUpscaler::OnFrameStart() {
     // Dynamic scene resolution scaling (live preset switching) works on all GPUs.
     // On GPUs without D32S8 blit support, UI depth is cleared instead of copied from scene.
     if (!scaled_session) {
-        scene_targets.SetSize(SceneResolution::ForPreset(active ? preset : 0,
-                                                        {target_width, target_height}));
+        auto raster = SceneResolution::ForPreset(active ? preset : 0, {target_width, target_height});
+        // No upscaler running (FSR 3 does not start on every GPU): the light render resolutions
+        // still lower the scene; the proxies are resolved to the game's size when it reads them.
+        unsigned forced_width = 0, forced_height = 0;
+        if (!active && Gow3Settings::ForcedSceneRaster(forced_width, forced_height) &&
+            forced_width <= raster.width && forced_height <= raster.height) {
+            raster = {forced_width, forced_height};
+        }
+        scene_targets.SetSize(raster);
         render_width = scene_targets.Size().width;
         render_height = scene_targets.Size().height;
     }
