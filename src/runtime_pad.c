@@ -546,11 +546,11 @@ static void read_gamepad(SDL_Gamepad *g, PadData *d) {
         d->right_x=axis(SDL_GetGamepadAxis(g,SDL_GAMEPAD_AXIS_RIGHTX)); d->right_y=axis(SDL_GetGamepadAxis(g,SDL_GAMEPAD_AXIS_RIGHTY));
         const int deadzone=gow3gpu_stick_deadzone_percent();
         stick_deadzone(&d->left_x,&d->left_y,deadzone); stick_deadzone(&d->right_x,&d->right_y,deadzone);
-        /* NixPort can lose d-pad directions before SDL sees them: a right stick pushed well over
+        /* NixPort can lose d-pad directions before SDL sees them: a left stick pushed well over
          * presses the d-pad too, along its stronger axis. GOW3_STICK_DPAD=0 turns this off. */
         const char *stick_dpad=getenv("GOW3_STICK_DPAD");
         if (!stick_dpad || strcmp(stick_dpad,"0")) {
-            const int x=d->right_x-128, y=d->right_y-128;
+            const int x=d->left_x-128, y=d->left_y-128;
             if (abs(x)>=abs(y)) d->buttons|=x>64 ? BTN_RIGHT : x<-64 ? BTN_LEFT : 0;
             else d->buttons|=y>64 ? BTN_DOWN : y<-64 ? BTN_UP : 0;
         }
